@@ -693,7 +693,7 @@ function showStats(s) {
     `ping ${s.rtt.toFixed(0)} ms`,
     `decode ${s.decode.toFixed(0)} ms`,
   ];
-  $('statsText').replaceChildren(...items.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+  $('statsText').innerHTML = items.map((t) => `<span>${t.replace(/\d[\d.x/ ]*\d|\d/g, '<b>$&</b>')}</span>`).join('');
   const length = items.join().length;
   if (length !== statsLength) fitStats();
   statsLength = length;
