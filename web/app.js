@@ -169,6 +169,7 @@ function sendPoint(action, p, fx, fy) {
 touchLayer.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
   if (ev.button !== 0) return; // only the left button touches
+  if (pad && !stickTarget() && ev.clientX < innerWidth * 0.45) liftPad(); // the mouse takes over the game's pad
   const slot = freeSlot();
   if (slot < 0) return;
   const p = { slot, x: -1, y: -1 };
@@ -201,7 +202,7 @@ document.addEventListener('touchmove', (ev) => {
 // ---------------------------------------------------------------------------
 // Keyboard: same keys and positions as BlueStacks' key map for this game
 // ---------------------------------------------------------------------------
-const PAD = { x: 0.2009, y: 0.7143, radius: 0.06, travel: 80 }; // radius relative to the width, ms from center to edge
+const PAD = { x: 0.2009, y: 0.7143, radius: 0.045, settle: 200, push: 50, rest: 10000 }; // radius relative to the width, times in ms
 const PAD_KEYS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0] };
 const TAP_KEYS = {
   KeyG: [0.7658, 0.9143],
@@ -226,11 +227,11 @@ function release(id) {
   sendPoint(UP, p, p.fx, p.fy);
 }
 
-// The pad moves like a finger instead of jumping: it slides from the center to
-// the edge, turns gradually and returns to the center before lifting. A sudden
-// jump looks like a flick to the game.
-let stick = null; // { x, y, time }: current offset, from -1 to 1
-let stickTimer = 0;
+// The game's pad appears about 100 ms after touching, centered wherever the
+// finger is by then. Touching again for every key would add that delay each
+// time, so the finger stays on the pad's center between keys: from there each
+// key responds at once.
+let pad = null; // { ready, last, since, timer }
 
 function stickTarget() {
   let x = 0;
@@ -239,52 +240,55 @@ function stickTarget() {
     x += PAD_KEYS[code]?.[0] ?? 0;
     y += PAD_KEYS[code]?.[1] ?? 0;
   }
-  const len = Math.hypot(x, y) || 1;
-  return { x: x / len, y: y / len };
+  const len = Math.hypot(x, y);
+  return len ? { x: x / len, y: y / len } : null;
 }
 
 function updatePad() {
-  if (!stick) {
-    const t = stickTarget();
-    if ((!t.x && !t.y) || !press('pad', PAD.x, PAD.y)) return;
-    stick = { x: 0, y: 0, time: performance.now() };
+  const target = stickTarget();
+  if (!pad) {
+    if (!target || !press('pad', PAD.x, PAD.y)) return;
+    pad = { ready: false, last: target, since: 0, timer: setTimeout(settlePad, PAD.settle) };
   }
-  if (!stickTimer) {
-    stick.time = performance.now();
-    stickTimer = setInterval(stepPad, 8);
-  }
+  if (target) pad.last = target;
+  if (!pad.ready) return;
+  clearTimeout(pad.timer);
+  // Even the shortest key press lasts long enough for the game to see it.
+  const left = pad.since + PAD.push - performance.now();
+  if (!target && left > 0) pad.timer = setTimeout(updatePad, left);
+  else movePad(target);
+}
+
+function settlePad() {
+  pad.ready = true;
+  movePad(pad.last);
+  updatePad(); // the key may have been released while waiting
+}
+
+function movePad(target) {
+  const p = pointers.get('pad');
+  if (!p) return stopPad();
+  if (target && !pad.since) pad.since = performance.now();
+  if (!target) pad.since = 0;
+  p.fx = PAD.x + (target?.x ?? 0) * PAD.radius;
+  p.fy = PAD.y + (target?.y ?? 0) * PAD.radius * (videoSize.w / videoSize.h);
+  sendPoint(MOVE, p, p.fx, p.fy);
+  if (!target) pad.timer = setTimeout(liftPad, PAD.rest);
+}
+
+function liftPad() {
+  stopPad();
+  release('pad');
 }
 
 function stopPad() {
-  clearInterval(stickTimer);
-  stickTimer = 0;
-}
-
-function stepPad() {
-  const p = pointers.get('pad');
-  if (!p || !stick) { stopPad(); stick = null; return; }
-  const target = stickTarget();
-  const now = performance.now();
-  const step = (now - stick.time) / PAD.travel;
-  stick.time = now;
-  const dx = target.x - stick.x;
-  const dy = target.y - stick.y;
-  const left = Math.hypot(dx, dy);
-  const k = left > step ? step / left : 1;
-  stick.x += dx * k;
-  stick.y += dy * k;
-  p.fx = PAD.x + stick.x * PAD.radius;
-  p.fy = PAD.y + stick.y * PAD.radius * (videoSize.w / videoSize.h);
-  sendPoint(MOVE, p, p.fx, p.fy);
-  if (k < 1) return;
-  stopPad();
-  if (!target.x && !target.y) { stick = null; release('pad'); }
+  clearTimeout(pad?.timer);
+  pad = null;
 }
 
 function releaseKeys() {
   held.clear();
   stopPad();
-  stick = null;
   for (const id of ['pad', ...Object.keys(TAP_KEYS)]) release(id);
 }
 
@@ -345,7 +349,6 @@ function disconnect() {
   connected = false;
   held.clear();
   stopPad();
-  stick = null;
   pointers.clear();
   worker?.postMessage({ t: 'close' });
 }
@@ -365,7 +368,6 @@ function onClosed() {
   connected = false;
   held.clear();
   stopPad();
-  stick = null;
   pointers.clear();
   if (!wantConnected) return;
   if (!everOpened) {
