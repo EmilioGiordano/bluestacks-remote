@@ -100,6 +100,9 @@ pub async fn serve(port: u16, token: String, params: Params, touches: mpsc::Unbo
         .route("/static/sky.js", file("text/javascript; charset=utf-8", include_bytes!("../web/sky.js")))
         .route("/static/title.woff2", file("font/woff2", include_bytes!("../web/title.woff2")))
         .route("/static/style.css", file("text/css; charset=utf-8", include_bytes!("../web/style.css")))
+        .route("/favicon.ico", file("image/x-icon", include_bytes!("../assets/icon.ico")))
+        .route("/static/icon-192.png", file("image/png", include_bytes!("../web/icon-192.png")))
+        .route("/static/icon-512.png", file("image/png", include_bytes!("../web/icon-512.png")))
         .route("/static/manifest.json", file("application/manifest+json", include_bytes!("../web/manifest.json")))
         .route("/ws", get(upgrade))
         .with_state(app);
