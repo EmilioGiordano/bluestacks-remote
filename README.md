@@ -18,6 +18,8 @@ A plain `http://` address on the local network has to be allowed once in `chrome
 
 When it detects a mouse, the page uses the native resolution and up to 80 Mbps. Sharpness depends on the size of the BlueStacks window: keep it maximized, even if it is covered. Each device keeps its own quality settings.
 
+On a wide-gamut monitor the browser converts colors and BlueStacks does not, so the video would look duller than the original window. The **Vivid colors** option compensates for it and turns itself on for those monitors.
+
 Use WASD for movement and the left mouse button to touch.
 
 ## How it works

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#000000">
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=rs2">
+  <link rel="stylesheet" href="/static/style.css?v=rs3">
   <title>BlueStacks Remote</title>
 </head>
 <body>
@@ -49,6 +49,7 @@
           <label class="row">Frame rate <select id="fps"></select></label>
           <label class="row">Resolution <select id="size"></select></label>
           <p id="sizeNote" class="note" hidden>Maximize BlueStacks for a sharper image</p>
+          <label class="row" id="vividRow" hidden>Vivid colors <input type="checkbox" class="switch" id="vivid"></label>
         </section>
         <section>
           <label class="row">Sound <input type="checkbox" class="switch" id="audio"></label>
@@ -65,6 +66,6 @@
 
   <div id="stats" hidden></div>
 
-  <script src="/static/app.js?v=rs2"></script>
+  <script src="/static/app.js?v=rs3"></script>
 </body>
 </html>

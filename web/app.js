@@ -59,6 +59,15 @@ let audioDecoder = null;
 let audioGain = null;
 let nextAudioTime = 0;
 let audioPlayed = false;
+// Vivid colors: the user's choice or, if untouched, based on the monitor.
+const wideGamut = matchMedia('(color-gamut: p3)');
+function isVivid() {
+  const saved = localStorage.getItem('bsremote-vivid');
+  return desktop && (saved === null ? wideGamut.matches : saved === '1');
+}
+function applyVivid() { worker?.postMessage({ t: 'vivid', on: isVivid() }); }
+wideGamut.addEventListener('change', applyVivid); // moved to another monitor
+
 let audioOn = quality.audio ?? true;
 let volume = Number(localStorage.getItem('bsremote-volume')) || 16;
 
@@ -303,7 +312,7 @@ function startWorker() {
   if (worker) return;
   worker = new Worker('/static/stream.js');
   const offscreen = canvas.transferControlToOffscreen();
-  worker.postMessage({ t: 'canvas', canvas: offscreen }, [offscreen]);
+  worker.postMessage({ t: 'canvas', canvas: offscreen, wide: desktop, vivid: isVivid() }, [offscreen]);
   worker.onerror = (e) => showStatus('Internal error: ' + e.message);
   worker.onmessage = ({ data }) => {
     switch (data.t) {
@@ -511,6 +520,7 @@ function fillPanel() {
   fillVolume();
   $('volume').disabled = !s.audio;
   $('sizeNote').hidden = !desktop || !isSmall();
+  $('vivid').checked = isVivid();
 }
 
 function applySettings() {
@@ -534,6 +544,10 @@ $('volume').addEventListener('input', (e) => {
   fillVolume();
   localStorage.setItem('bsremote-volume', String(volume));
   if (audioGain) audioGain.gain.value = volume;
+});
+$('vivid').addEventListener('change', (e) => {
+  localStorage.setItem('bsremote-vivid', e.target.checked ? '1' : '0');
+  applyVivid();
 });
 $('showStats').addEventListener('change', (e) => {
   $('stats').hidden = !e.target.checked;
@@ -566,7 +580,7 @@ function showStats(s) {
     $('rotate').title = 'Fullscreen';
     $('rotate').setAttribute('aria-label', 'Fullscreen');
     $('rotate').querySelector('path').setAttribute('d', 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
-    $('keys').hidden = false;
+    $('keys').hidden = $('vividRow').hidden = false;
   }
   const params = new URLSearchParams(location.search);
   $('token').value = params.get('token') || localStorage.getItem('bsremote-token') || '';

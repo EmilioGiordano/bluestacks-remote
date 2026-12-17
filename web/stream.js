@@ -19,6 +19,7 @@ let ctx = null;
 let decoder = null;
 let codecString = null;
 let waitingKey = true;
+let vivid = false; // see openDecoder
 let preferSoftware = false; // enabled if the hardware decoder draws nothing
 let decoderSince = 0;
 let decoderFrames = 0;
@@ -41,7 +42,18 @@ onmessage = ({ data }) => {
   switch (data.t) {
     case 'canvas':
       canvas = data.canvas;
-      ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      ctx = canvas.getContext('2d', {
+        alpha: false,
+        desynchronized: true,
+        colorSpace: data.wide ? 'display-p3' : 'srgb',
+      });
+      vivid = data.vivid;
+      break;
+    case 'vivid':
+      vivid = data.on;
+      resetDecoder();
+      sendAck();
+      send({ t: 'keyframe' });
       break;
     case 'connect': connect(data.url); break;
     case 'send': send(data.m); break;
@@ -130,14 +142,18 @@ function openDecoder(codec) {
     },
   });
   decoder = own;
+  // BlueStacks sends its colors to the monitor unconverted; the browser does convert
+  // them, and on a wide-gamut monitor they look duller. Declaring the video as
+  // Display P3 gets them to the screen almost untouched.
+  const color = vivid ? { primaries: 'smpte432', transfer: 'iec61966-2-1' } : { primaries: 'bt709', transfer: 'bt709' };
   const config = {
     codec,
     optimizeForLatency: true,
-    colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+    colorSpace: { ...color, matrix: 'bt709', fullRange: false },
   };
   if (preferSoftware) config.hardwareAcceleration = 'prefer-software';
   own.configure(config);
-  report(`decoder ${codec} software=${preferSoftware}`);
+  report(`decoder ${codec} software=${preferSoftware} vivid=${vivid}`);
 }
 
 function retry(text) {
