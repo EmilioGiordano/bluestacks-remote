@@ -563,7 +563,8 @@ $('vivid').addEventListener('change', (e) => {
   applyVivid();
 });
 $('showStats').addEventListener('change', (e) => {
-  $('stats').hidden = !e.target.checked;
+  stats.hidden = !e.target.checked;
+  layoutStats();
   localStorage.setItem('bsremote-stats', e.target.checked ? '1' : '');
 });
 
@@ -596,13 +597,95 @@ $('disconnect').addEventListener('click', () => {
   showLogin();
 });
 
+// ---------------------------------------------------------------------------
+// Stats box: while the settings are open it can be dragged and resized
+// ---------------------------------------------------------------------------
+const stats = $('stats');
+const STATS_DEFAULT = { x: 0, y: 0, w: 190, h: 64 };
+const STATS_MIN = { w: 80, h: 24 };
+// x, y: position within the free space, from 0 to 1, so it survives rotation.
+let box = { ...STATS_DEFAULT, ...JSON.parse(localStorage.getItem('bsremote-stats-box') || '{}') };
+let statsLength = 0;
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+function layoutStats() {
+  const w = clamp(box.w, STATS_MIN.w, innerWidth);
+  const h = clamp(box.h, STATS_MIN.h, innerHeight);
+  stats.style.width = w + 'px';
+  stats.style.height = h + 'px';
+  stats.style.left = box.x * (innerWidth - w) + 'px';
+  stats.style.top = box.y * (innerHeight - h) + 'px';
+  fitStats();
+}
+
+// Uses the largest text that fits the box.
+function fitStats() {
+  const text = $('statsText');
+  if (stats.hidden) return;
+  let min = 7;
+  let max = 72;
+  for (let i = 0; i < 8; i++) {
+    const size = (min + max) / 2;
+    text.style.fontSize = size + 'px';
+    const fits = text.scrollWidth <= stats.clientWidth && text.offsetHeight <= stats.clientHeight;
+    if (fits) min = size; else max = size;
+  }
+  text.style.fontSize = min + 'px';
+}
+
+let drag = null;
+stats.addEventListener('pointerdown', (e) => {
+  if ($('panel').hidden || e.button !== 0) return;
+  e.preventDefault();
+  stats.setPointerCapture(e.pointerId);
+  const r = stats.getBoundingClientRect();
+  drag = { id: e.pointerId, edge: e.target.dataset.edge || '', x: e.clientX, y: e.clientY, r };
+});
+stats.addEventListener('pointermove', (e) => {
+  if (drag?.id !== e.pointerId) return;
+  const { r, edge } = drag;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  let { left, top, width: w, height: h } = r;
+  if (edge) {
+    if (edge.includes('e')) w = clamp(w + dx, STATS_MIN.w, innerWidth - left);
+    if (edge.includes('s')) h = clamp(h + dy, STATS_MIN.h, innerHeight - top);
+  } else {
+    left = clamp(left + dx, 0, innerWidth - w);
+    top = clamp(top + dy, 0, innerHeight - h);
+  }
+  box = { x: left / (innerWidth - w || 1), y: top / (innerHeight - h || 1), w, h };
+  layoutStats();
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  stats.addEventListener(type, (e) => {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    localStorage.setItem('bsremote-stats-box', JSON.stringify(box));
+  });
+}
+stats.addEventListener('dblclick', () => {
+  box = { ...STATS_DEFAULT };
+  localStorage.removeItem('bsremote-stats-box');
+  layoutStats();
+});
+window.addEventListener('resize', layoutStats);
+
 function showStats(s) {
-  if ($('stats').hidden) return;
+  if (stats.hidden) return;
   const target = serverState ? ` / ${(serverState.bitrate / 1e6).toFixed(1)}` : '';
-  $('stats').textContent =
-    `${videoSize.w}x${videoSize.h}  ${s.fps.toFixed(0)} fps\n` +
-    `${s.mbps.toFixed(1)}${target} Mbps\n` +
-    `ping ${s.rtt.toFixed(0)} ms  decode ${s.decode.toFixed(0)} ms`;
+  const items = [
+    `${videoSize.w}x${videoSize.h}`,
+    `${s.fps.toFixed(0)} fps`,
+    `${s.mbps.toFixed(1)}${target} Mbps`,
+    `ping ${s.rtt.toFixed(0)} ms`,
+    `decode ${s.decode.toFixed(0)} ms`,
+  ];
+  $('statsText').replaceChildren(...items.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+  const length = items.join().length;
+  if (length !== statsLength) fitStats();
+  statsLength = length;
 }
 
 (function init() {
@@ -616,7 +699,8 @@ function showStats(s) {
   $('token').value = params.get('token') || localStorage.getItem('bsremote-token') || '';
   if (localStorage.getItem('bsremote-stats')) {
     $('showStats').checked = true;
-    $('stats').hidden = false;
+    stats.hidden = false;
   }
   layout();
+  layoutStats();
 })();

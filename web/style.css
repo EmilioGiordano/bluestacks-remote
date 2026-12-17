@@ -237,15 +237,39 @@ svg {
 
 #stats {
   position: fixed;
-  top: 4px;
-  left: 6px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  overflow: hidden;
+  border-radius: 8px;
   background: rgba(0, 0, 0, .55);
-  font: 12px/1.35 ui-monospace, monospace;
-  white-space: pre;
   pointer-events: none;
   z-index: 6;
+}
+#statsText {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.2em;
+  padding: .35em .7em;
+  font: 12px/1.35 ui-monospace, monospace;
+  white-space: pre;
+}
+
+/* With the settings open, the stats box can be moved and resized. */
+#panel:not([hidden]) ~ #stats {
+  box-shadow: 0 0 0 2px #2f81f7;
+  background: rgba(0, 0, 0, .8);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+  z-index: 9;
+}
+#stats i { display: none; position: absolute; right: 0; bottom: 0; }
+#panel:not([hidden]) ~ #stats i { display: block; }
+#stats [data-edge=e] { top: 0; width: 10px; cursor: ew-resize; }
+#stats [data-edge=s] { left: 0; height: 10px; cursor: ns-resize; }
+#stats [data-edge=se] {
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(135deg, transparent 60%, #2f81f7 0);
+  cursor: nwse-resize;
 }
 
 /* Phone in landscape: two columns, so everything fits without scrolling. */
