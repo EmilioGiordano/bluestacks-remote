@@ -9,7 +9,8 @@
 const WS_VIDEO = 1;
 const FLAG_KEY = 1;
 const DECODER_TIMEOUT = 2500;
-// Frames a decoder may hold without being considered late.
+const FREEZE = 400; // ms without a new frame before it is logged
+// Extra frames in the decoder that are not considered late yet.
 const DECODER_SLACK = 3;
 
 let ws = null;
@@ -24,6 +25,9 @@ let preferSoftware = false; // enabled if the hardware decoder draws nothing
 let decoderSince = 0;
 let decoderFrames = 0;
 let inDecoder = 0;
+let heldBack = Infinity; // frames this decoder always holds back
+let ackTimer = 0;
+let lastDraw = 0;
 let received = 0;
 let acked = 0;
 const ack = new DataView(new ArrayBuffer(5));
@@ -112,6 +116,9 @@ function resetDecoder() {
   decoder = codecString = null;
   waitingKey = true;
   inDecoder = 0;
+  heldBack = Infinity;
+  lastDraw = 0;
+  clearTimeout(ackTimer);
   arrivals.clear();
   try { if (old && old.state !== 'closed') old.close(); } catch (_) { /* already closed */ }
 }
@@ -166,13 +173,27 @@ function retry(text) {
 
 // Acks slow the server down if the network *or* the decoder falls behind: either
 // way it skips frames before encoding them, so delay never builds up.
-function sendAck() {
-  const n = received - Math.max(0, inDecoder - DECODER_SLACK);
+//
+// Phone decoders hold several frames before returning the first one. That is not
+// lag: if they were subtracted, the server would stop sending, the decoder would
+// keep waiting and the image would freeze. 'heldBack' is the minimum held so far;
+// nothing is subtracted until the first image.
+function sendAck(all = false) {
+  clearTimeout(ackTimer);
+  const late = all ? 0 : Math.max(0, inDecoder - heldBack - DECODER_SLACK);
+  if (late) ackTimer = setTimeout(unblock, 120);
+  const n = received - late;
   if (n <= acked || !ws || ws.readyState !== WebSocket.OPEN) return;
   acked = n;
   ack.setUint8(0, 0x11);
   ack.setUint32(1, n);
   ws.send(ack.buffer);
+}
+
+// No frames arriving and no images coming out: the decoder holds more than estimated.
+function unblock() {
+  heldBack = inDecoder;
+  sendAck(true);
 }
 
 function onVideo(view, buffer) {
@@ -201,7 +222,13 @@ function onVideo(view, buffer) {
 
 function draw(frame) {
   inDecoder = Math.max(0, inDecoder - 1);
+  heldBack = Math.min(heldBack, inDecoder);
   const t = arrivals.get(frame.timestamp);
+  const now = performance.now();
+  if (lastDraw && now - lastDraw > FREEZE) {
+    report(`frozen ${Math.round(now - lastDraw)} ms: ${now - t > FREEZE / 2 ? 'decoder' : 'network or PC'}, in decoder ${inDecoder}, held back ${heldBack}`);
+  }
+  lastDraw = now;
   arrivals.delete(frame.timestamp);
   const { displayWidth: w, displayHeight: h } = frame;
   if (canvas.width !== w || canvas.height !== h) {

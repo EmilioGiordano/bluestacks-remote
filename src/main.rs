@@ -20,11 +20,18 @@ macro_rules! log {
         use std::io::Write;
         #[allow(unused_unsafe)]
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        let line = format!("{:02}:{:02}:{:02} {}", t.wHour, t.wMinute, t.wSecond, format_args!($($arg)*));
         let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{:02}:{:02}:{:02} {}", t.wHour, t.wMinute, t.wSecond, format_args!($($arg)*));
+        let _ = writeln!(out, "{line}");
         let _ = out.flush();
+        if let Some(mut file) = $crate::LOG_FILE.get() {
+            let _ = writeln!(file, "{line}");
+        }
     }};
 }
+
+/// Copy of the log in `agent.log`, next to the executable. Starts over on every run.
+pub static LOG_FILE: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 
 const HELP: &str = "\
 Usage: bluestacks-remote [options]
@@ -126,6 +133,9 @@ async fn start() -> Result<()> {
         Some(t) => t,
         None => stored_token()?,
     };
+    if let Ok(file) = std::env::current_exe().and_then(|p| std::fs::File::create(p.with_file_name("agent.log"))) {
+        let _ = LOG_FILE.set(file);
+    }
     let touches = control::spawn(control::Adb { exe, serial: args.device });
     server::serve(args.port, token, args.params, touches).await
 }
