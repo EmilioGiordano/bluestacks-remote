@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#000000">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="stylesheet" href="/static/style.css?v=rs1">
+  <title>BlueStacks Remote</title>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="video"></canvas>
+    <!-- Layer that receives every finger and sends it to Android as is. -->
+    <div id="touch"></div>
+  </div>
+
+  <div id="login" class="screen">
+    <div class="card">
+      <h1>BlueStacks Remote</h1>
+      <label for="token">Password</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="Shown on your PC">
+      <button id="connect">Connect</button>
+      <p id="loginError" class="error" role="alert"></p>
+    </div>
+  </div>
+
+  <div id="status" hidden></div>
+
+  <div id="tools" hidden>
+    <button id="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"/></svg></button>
+    <button id="rotate" aria-label="Rotate" title="Rotate"><svg viewBox="0 0 24 24"><path d="M20 4v6h-6M19.5 15a8 8 0 1 1-1.7-8.4L20 10"/></svg></button>
+  </div>
+
+  <button id="resume" hidden>Tap to resume</button>
+
+  <div id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle" hidden>
+    <div class="sheet">
+      <header>
+        <h2 id="panelTitle">Settings</h2>
+        <button id="close" class="icon" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div class="groups">
+        <section>
+          <label class="row">Auto quality <input type="checkbox" class="switch" id="auto"></label>
+          <label class="row">Max bitrate <select id="bitrate"></select></label>
+          <label class="row">Frame rate <select id="fps"></select></label>
+          <label class="row">Resolution <select id="size"></select></label>
+        </section>
+        <section>
+          <label class="row">Sound <input type="checkbox" class="switch" id="audio"></label>
+          <label class="row">Volume <input type="range" id="volume" min="0" max="5" step="1"></label>
+          <label class="row">Show stats <input type="checkbox" class="switch" id="showStats"></label>
+        </section>
+      </div>
+      <footer>
+        <button id="disconnect" class="link danger">Disconnect</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="stats" hidden></div>
+
+  <script src="/static/app.js?v=rs1"></script>
+</body>
+</html>
