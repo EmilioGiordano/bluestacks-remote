@@ -29,9 +29,9 @@ use crate::{
     video::{self, Event, Msg, Params, Video},
 };
 
-const BITRATES: [u32; 11] = [
+const BITRATES: [u32; 14] = [
     1_000_000, 1_500_000, 2_500_000, 4_000_000, 6_000_000, 8_000_000, 12_000_000, 16_000_000, 20_000_000, 30_000_000,
-    40_000_000,
+    40_000_000, 60_000_000, 80_000_000, 120_000_000,
 ];
 const FPS: [u32; 3] = [30, 45, 60];
 const SIZES: [u32; 5] = [854, 1280, 1600, 1920, 0];
@@ -49,10 +49,23 @@ pub fn valid(p: &Params) -> bool {
     FPS.contains(&p.fps) && SIZES.contains(&p.size) && BITRATES.contains(&p.ceiling)
 }
 
+type Settings = (Params, bool); // and whether it wants audio
+
+/// Applies the settings sent by a client; if any is invalid, none are applied.
+fn merge((p, audio): Settings, number: impl Fn(&str) -> Option<u32>) -> Settings {
+    let new = Params {
+        ceiling: number("bitrate").unwrap_or(p.ceiling),
+        fps: number("fps").unwrap_or(p.fps),
+        size: number("size").unwrap_or(p.size),
+        auto: number("auto").map_or(p.auto, |v| v != 0),
+    };
+    if valid(&new) { (new, number("audio").map_or(audio, |v| v != 0)) } else { (p, audio) }
+}
+
 struct App {
     token: String,
     touches: mpsc::UnboundedSender<Touch>,
-    settings: Mutex<(Params, bool)>, // and whether it wants audio
+    defaults: Params,
     current: Mutex<Arc<Notify>>,     // tells the previous client it was replaced
     streaming: tokio::sync::Mutex<()>, // only one captures at a time
 }
@@ -73,7 +86,7 @@ pub async fn serve(port: u16, token: String, params: Params, touches: mpsc::Unbo
     let app = Arc::new(App {
         token,
         touches,
-        settings: Mutex::new((params, true)),
+        defaults: params,
         current: Mutex::new(Arc::new(Notify::new())),
         streaming: tokio::sync::Mutex::new(()),
     });
@@ -119,7 +132,9 @@ async fn upgrade(
     if !query.get("token").is_some_and(|t| same(t, &app.token)) {
         return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
     }
-    ws.max_message_size(1 << 16).on_upgrade(move |socket| client(app, socket))
+    // Each device brings its own quality: the PC's does not stick to the phone.
+    let settings = merge((app.defaults, true), |key| query.get(key)?.parse().ok());
+    ws.max_message_size(1 << 16).on_upgrade(move |socket| client(app, socket, settings))
 }
 
 fn media(kind: u8, flags: u8, pts: u64, data: &[u8]) -> Message {
@@ -134,7 +149,7 @@ fn text(v: Value) -> Message {
     Message::Text(v.to_string().into())
 }
 
-fn state((p, audio): (Params, bool), bitrate: u32) -> Message {
+fn state((p, audio): Settings, bitrate: u32) -> Message {
     text(json!({
         "t": "state", "auto": p.auto, "bitrate": bitrate, "ceiling": p.ceiling, "fps": p.fps, "size": p.size,
         "audio": audio, "options": { "bitrates": BITRATES, "fps": FPS, "sizes": SIZES },
@@ -149,8 +164,9 @@ fn start_audio(tx: &mpsc::UnboundedSender<Message>) -> Option<Audio> {
     }))
 }
 
-fn start_video(params: Params, app: &Arc<App>, tx: &mpsc::UnboundedSender<Message>) -> Video {
-    let (app, tx) = (app.clone(), tx.clone());
+fn start_video(settings: &Arc<Mutex<Settings>>, tx: &mpsc::UnboundedSender<Message>) -> Video {
+    let (settings, tx) = (settings.clone(), tx.clone());
+    let params = settings.lock().unwrap().0;
     Video::start(params, move |event| {
         let _ = tx.send(match event {
             Event::Packet { key, pts, data } => media(WS_VIDEO, key as u8 * 3, pts, &data),
@@ -158,7 +174,7 @@ fn start_video(params: Params, app: &Arc<App>, tx: &mpsc::UnboundedSender<Messag
                 log!("video {width}x{height}");
                 text(json!({ "t": "session", "w": width, "h": height }))
             }
-            Event::Bitrate(b) => state(*app.settings.lock().unwrap(), b),
+            Event::Bitrate(b) => state(*settings.lock().unwrap(), b),
             Event::Failed(why) => {
                 log!("video stopped: {why}");
                 text(json!({ "t": "failed", "msg": why }))
@@ -167,7 +183,7 @@ fn start_video(params: Params, app: &Arc<App>, tx: &mpsc::UnboundedSender<Messag
     })
 }
 
-async fn client(app: Arc<App>, socket: WebSocket) {
+async fn client(app: Arc<App>, socket: WebSocket, mut settings: Settings) {
     let replaced = Arc::new(Notify::new());
     std::mem::replace(&mut *app.current.lock().unwrap(), replaced.clone()).notify_one();
     let _turn = app.streaming.lock().await; // wait for the previous client to release the capture
@@ -184,9 +200,9 @@ async fn client(app: Arc<App>, socket: WebSocket) {
         let _ = sink.close().await;
     });
 
-    let mut settings = *app.settings.lock().unwrap();
+    let shared = Arc::new(Mutex::new(settings));
     let _ = tx.send(state(settings, settings.0.ceiling));
-    let mut video = start_video(settings.0, &app, &tx);
+    let mut video = start_video(&shared, &tx);
     let mut audio = settings.1.then(|| start_audio(&tx)).flatten();
     let mut down: HashMap<u8, Touch> = HashMap::new();
 
@@ -223,7 +239,7 @@ async fn client(app: Arc<App>, socket: WebSocket) {
                     Some("keyframe") => video.send(Msg::Key),
                     Some("restart") => {
                         drop(video);
-                        video = start_video(settings.0, &app, &tx);
+                        video = start_video(&shared, &tx);
                         if settings.1 {
                             audio = None; // release the capture before requesting another
                             audio = audio.or_else(|| start_audio(&tx));
@@ -234,23 +250,16 @@ async fn client(app: Arc<App>, socket: WebSocket) {
                         log!("[client] {}", line.escape_debug());
                     }
                     Some("set") => {
-                        let number = |key: &str, old: u32| m[key].as_u64().map_or(old, |v| v as u32);
-                        let p = Params {
-                            ceiling: number("bitrate", settings.0.ceiling),
-                            fps: number("fps", settings.0.fps),
-                            size: number("size", settings.0.size),
-                            auto: m["auto"].as_bool().unwrap_or(settings.0.auto),
-                        };
-                        if !valid(&p) {
-                            continue;
+                        let new = merge(settings, |key| match &m[key] {
+                            Value::Bool(b) => Some(*b as u32),
+                            v => v.as_u64().map(|v| v as u32),
+                        });
+                        if new.1 != settings.1 {
+                            audio = if new.1 { start_audio(&tx) } else { None };
                         }
-                        let wants = m["audio"].as_bool().unwrap_or(settings.1);
-                        if wants != settings.1 {
-                            audio = if wants { start_audio(&tx) } else { None };
-                        }
-                        settings = (p, wants);
-                        *app.settings.lock().unwrap() = settings;
-                        video.send(Msg::Params(p));
+                        settings = new;
+                        *shared.lock().unwrap() = settings;
+                        video.send(Msg::Params(settings.0));
                     }
                     _ => {}
                 }
@@ -267,4 +276,19 @@ async fn client(app: Arc<App>, socket: WebSocket) {
     drop(tx);
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), writer).await;
     log!("client disconnected");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_settings() {
+        let base = (Params { ceiling: 12_000_000, auto: true, fps: 60, size: 1280 }, true);
+        let pick = |list: &'static [(&str, u32)]| move |k: &str| list.iter().find(|e| e.0 == k).map(|e| e.1);
+        assert_eq!(merge(base, |_| None), base);
+        let (p, audio) = merge(base, pick(&[("size", 0), ("bitrate", 80_000_000), ("audio", 0)]));
+        assert_eq!((p.size, p.ceiling, p.fps, audio), (0, 80_000_000, 60, false));
+        assert_eq!(merge(base, pick(&[("size", 0), ("bitrate", 7)])), base);
+    }
 }

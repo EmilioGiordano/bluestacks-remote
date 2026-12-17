@@ -14,6 +14,12 @@ A plain `http://` address on the local network has to be allowed once in `chrome
 - One client at a time: the last one to connect replaces the previous one.
 - `bluestacks-remote.exe --help` lists the options.
 
+## From a PC browser
+
+When it detects a mouse, the page uses the native resolution and up to 80 Mbps. Sharpness depends on the size of the BlueStacks window: keep it maximized, even if it is covered. Each device keeps its own quality settings.
+
+Use WASD for movement and the left mouse button to touch.
+
 ## How it works
 
 ```

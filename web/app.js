@@ -16,6 +16,13 @@ let reconnectTimer = 0;
 let serverState = null;
 let videoSize = { w: 16, h: 9 };
 
+// A PC has network and screen to spare: default to maximum sharpness.
+const desktop = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const quality = {
+  ...(desktop ? { size: 0, bitrate: 80e6 } : {}),
+  ...JSON.parse(localStorage.getItem('bsremote-quality') || '{}'),
+};
+
 function send(m) {
   if (connected) worker.postMessage({ t: 'send', m });
 }
@@ -52,7 +59,7 @@ let audioDecoder = null;
 let audioGain = null;
 let nextAudioTime = 0;
 let audioPlayed = false;
-let audioOn = true;
+let audioOn = quality.audio ?? true;
 let volume = Number(localStorage.getItem('bsremote-volume')) || 16;
 
 function setupAudio() {
@@ -129,9 +136,14 @@ function freeSlot() {
 
 function sendTouch(action, p, ev) {
   const r = canvas.getBoundingClientRect(); // actual position at this moment
+  sendPoint(action, p, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height);
+}
+
+// fx, fy: position within the Android screen, from 0 to 1.
+function sendPoint(action, p, fx, fy) {
   const scale = (v) => Math.round(Math.min(1, Math.max(0, v)) * 65535);
-  const x = scale((ev.clientX - r.left) / r.width);
-  const y = scale((ev.clientY - r.top) / r.height);
+  const x = scale(fx);
+  const y = scale(fy);
   if (action === MOVE && x === p.x && y === p.y) return;
   p.x = x;
   p.y = y;
@@ -147,6 +159,7 @@ function sendTouch(action, p, ev) {
 
 touchLayer.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
+  if (ev.button !== 0) return; // only the left button touches
   const slot = freeSlot();
   if (slot < 0) return;
   const p = { slot, x: -1, y: -1 };
@@ -177,6 +190,113 @@ document.addEventListener('touchmove', (ev) => {
 }, { passive: false });
 
 // ---------------------------------------------------------------------------
+// Keyboard: same keys and positions as BlueStacks' key map for this game
+// ---------------------------------------------------------------------------
+const PAD = { x: 0.2009, y: 0.7143, radius: 0.06, travel: 80 }; // radius relative to the width, ms from center to edge
+const PAD_KEYS = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0] };
+const TAP_KEYS = {
+  KeyG: [0.7658, 0.9143],
+  KeyN: [0.9013, 0.8449],
+  KeyH: [0.7704, 0.7327],
+  KeyJ: [0.8462, 0.5898],
+};
+const held = new Set();
+
+function press(id, x, y) {
+  const slot = freeSlot();
+  if (slot < 0) return null;
+  const p = { slot, x: -1, y: -1, fx: x, fy: y };
+  pointers.set(id, p);
+  sendPoint(DOWN, p, x, y);
+  return p;
+}
+function release(id) {
+  const p = pointers.get(id);
+  if (!p) return;
+  pointers.delete(id);
+  sendPoint(UP, p, p.fx, p.fy);
+}
+
+// The pad moves like a finger instead of jumping: it slides from the center to
+// the edge, turns gradually and returns to the center before lifting. A sudden
+// jump looks like a flick to the game.
+let stick = null; // { x, y, time }: current offset, from -1 to 1
+let stickTimer = 0;
+
+function stickTarget() {
+  let x = 0;
+  let y = 0;
+  for (const code of held) {
+    x += PAD_KEYS[code]?.[0] ?? 0;
+    y += PAD_KEYS[code]?.[1] ?? 0;
+  }
+  const len = Math.hypot(x, y) || 1;
+  return { x: x / len, y: y / len };
+}
+
+function updatePad() {
+  if (!stick) {
+    const t = stickTarget();
+    if ((!t.x && !t.y) || !press('pad', PAD.x, PAD.y)) return;
+    stick = { x: 0, y: 0, time: performance.now() };
+  }
+  if (!stickTimer) {
+    stick.time = performance.now();
+    stickTimer = setInterval(stepPad, 8);
+  }
+}
+
+function stopPad() {
+  clearInterval(stickTimer);
+  stickTimer = 0;
+}
+
+function stepPad() {
+  const p = pointers.get('pad');
+  if (!p || !stick) { stopPad(); stick = null; return; }
+  const target = stickTarget();
+  const now = performance.now();
+  const step = (now - stick.time) / PAD.travel;
+  stick.time = now;
+  const dx = target.x - stick.x;
+  const dy = target.y - stick.y;
+  const left = Math.hypot(dx, dy);
+  const k = left > step ? step / left : 1;
+  stick.x += dx * k;
+  stick.y += dy * k;
+  p.fx = PAD.x + stick.x * PAD.radius;
+  p.fy = PAD.y + stick.y * PAD.radius * (videoSize.w / videoSize.h);
+  sendPoint(MOVE, p, p.fx, p.fy);
+  if (k < 1) return;
+  stopPad();
+  if (!target.x && !target.y) { stick = null; release('pad'); }
+}
+
+function releaseKeys() {
+  held.clear();
+  stopPad();
+  stick = null;
+  for (const id of ['pad', ...Object.keys(TAP_KEYS)]) release(id);
+}
+
+document.addEventListener('keydown', (ev) => {
+  const known = ev.code in PAD_KEYS || ev.code in TAP_KEYS;
+  if (!known || ev.ctrlKey || ev.altKey || ev.metaKey || !connected || !$('panel').hidden || !$('login').hidden) return;
+  ev.preventDefault();
+  if (held.has(ev.code)) return; // key auto-repeat
+  held.add(ev.code);
+  if (ev.code in PAD_KEYS) updatePad();
+  else press(ev.code, ...TAP_KEYS[ev.code]);
+});
+document.addEventListener('keyup', (ev) => {
+  if (!held.delete(ev.code)) return;
+  if (ev.code in PAD_KEYS) updatePad();
+  else release(ev.code);
+});
+// 'keyup' does not arrive when switching windows: release everything.
+window.addEventListener('blur', releaseKeys);
+
+// ---------------------------------------------------------------------------
 // Connection
 // ---------------------------------------------------------------------------
 function startWorker() {
@@ -189,7 +309,7 @@ function startWorker() {
     switch (data.t) {
       case 'audio': onAudio(data.pts, data.data); break;
       case 'size': videoSize = data; layout(); break;
-      case 'playing': hideStatus(); break;
+      case 'playing': hideStatus(); warnSmall(); break;
       case 'status': showStatus(data.text); break;
       case 'stats': showStats(data.stats); break;
       case 'msg': onServer(data.msg); break;
@@ -202,17 +322,21 @@ function startWorker() {
 function connect() {
   clearTimeout(reconnectTimer);
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const token = encodeURIComponent($('token').value.trim());
+  const query = new URLSearchParams({ token: $('token').value.trim() });
+  for (const [k, v] of Object.entries(quality)) query.set(k, String(Number(v)));
   try { if (audioDecoder?.state !== 'closed') audioDecoder?.close(); } catch (_) { /* already closed */ }
   audioDecoder = null;
   nextAudioTime = 0;
   showStatus('Connecting…');
-  worker.postMessage({ t: 'connect', url: `${proto}//${location.host}/ws?token=${token}` });
+  worker.postMessage({ t: 'connect', url: `${proto}//${location.host}/ws?${query}` });
 }
 
 function disconnect() {
   clearTimeout(reconnectTimer);
   connected = false;
+  held.clear();
+  stopPad();
+  stick = null;
   pointers.clear();
   worker?.postMessage({ t: 'close' });
 }
@@ -229,6 +353,9 @@ function onOpen() {
 
 function onClosed() {
   connected = false;
+  held.clear();
+  stopPad();
+  stick = null;
   pointers.clear();
   if (!wantConnected) return;
   if (!everOpened) {
@@ -306,6 +433,7 @@ async function enterFullscreen() {
       await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
     }
   } catch (_) { /* iOS */ }
+  if (desktop) return true; // nothing to rotate
   try {
     await screen.orientation.lock(orientation);
     return true;
@@ -316,6 +444,11 @@ async function enterFullscreen() {
 }
 
 $('rotate').addEventListener('click', async () => {
+  if (desktop) {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else enterFullscreen();
+    return;
+  }
   orientation = stage.clientWidth > stage.clientHeight ? 'portrait' : 'landscape';
   localStorage.setItem('bsremote-orientation', orientation);
   if (!await enterFullscreen()) {
@@ -343,7 +476,7 @@ document.addEventListener('visibilitychange', () => {
     audioCtx?.resume();
     connect();
     // Fullscreen and audio can only be restored with a tap.
-    if (!document.fullscreenElement || audioCtx?.state !== 'running') $('resume').hidden = false;
+    if ((!desktop && !document.fullscreenElement) || audioCtx?.state !== 'running') $('resume').hidden = false;
   }
 });
 
@@ -352,6 +485,17 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------------------
 function fillSelect(sel, values, label, current) {
   sel.replaceChildren(...values.map((v) => new Option(label(v), v, false, v === current)));
+}
+
+// The video cannot have more detail than the BlueStacks window on the PC.
+function isSmall() {
+  const wanted = serverState?.size || 1920;
+  return Math.max(videoSize.w, videoSize.h) < Math.min(wanted, 1920) - 2;
+}
+function warnSmall() {
+  if (!desktop || !isSmall()) return;
+  showStatus('Maximize BlueStacks for a sharper image');
+  setTimeout(hideStatus, 4000);
 }
 
 function fillPanel() {
@@ -366,19 +510,21 @@ function fillPanel() {
   $('volume').value = Math.log2(volume);
   fillVolume();
   $('volume').disabled = !s.audio;
+  $('sizeNote').hidden = !desktop || !isSmall();
 }
 
 function applySettings() {
   audioOn = $('audio').checked;
   $('volume').disabled = !audioOn;
-  send({
-    t: 'set',
+  Object.assign(quality, {
     auto: $('auto').checked,
     bitrate: Number($('bitrate').value),
     fps: Number($('fps').value),
     size: Number($('size').value),
     audio: audioOn,
   });
+  localStorage.setItem('bsremote-quality', JSON.stringify(quality));
+  send({ t: 'set', ...quality });
 }
 for (const id of ['auto', 'bitrate', 'fps', 'size', 'audio']) $(id).addEventListener('change', applySettings);
 
@@ -395,7 +541,7 @@ $('showStats').addEventListener('change', (e) => {
 });
 
 function closePanel() { $('panel').hidden = true; }
-$('gear').addEventListener('click', () => { fillPanel(); $('panel').hidden = false; });
+$('gear').addEventListener('click', () => { releaseKeys(); fillPanel(); $('panel').hidden = false; });
 $('close').addEventListener('click', closePanel);
 $('panel').addEventListener('click', (e) => { if (e.target === $('panel')) closePanel(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
@@ -416,6 +562,12 @@ function showStats(s) {
 }
 
 (function init() {
+  if (desktop) {
+    $('rotate').title = 'Fullscreen';
+    $('rotate').setAttribute('aria-label', 'Fullscreen');
+    $('rotate').querySelector('path').setAttribute('d', 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+    $('keys').hidden = false;
+  }
   const params = new URLSearchParams(location.search);
   $('token').value = params.get('token') || localStorage.getItem('bsremote-token') || '';
   if (localStorage.getItem('bsremote-stats')) {

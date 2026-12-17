@@ -161,12 +161,15 @@ fn crop(w: Window, content: SizeInt32) -> Option<RECT> {
             .ok()?;
         GetWindowRect(w.render, &mut inner).ok()?;
     }
-    let r = RECT {
+    let mut r = RECT {
         left: inner.left - outer.left,
         top: inner.top - outer.top,
         right: inner.right - outer.left,
         bottom: inner.bottom - outer.top,
     };
+    // H.264 requires even dimensions: cropping a pixel avoids rescaling (and blurring) everything.
+    r.right -= (r.right - r.left) & 1;
+    r.bottom -= (r.bottom - r.top) & 1;
     // While resizing, the image and the window may not match.
     let ok = r.left >= 0 && r.top >= 0 && r.right <= content.Width && r.bottom <= content.Height;
     (ok && r.right - r.left >= 64 && r.bottom - r.top >= 64).then_some(r)
