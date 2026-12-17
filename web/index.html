@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#000000">
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=rs4">
+  <link rel="stylesheet" href="/static/style.css?v=rs5">
   <title>BlueStacks Remote</title>
 </head>
 <body>
@@ -55,6 +55,12 @@
           <label class="row">Sound <input type="checkbox" class="switch" id="audio"></label>
           <label class="row">Volume <input type="range" id="volume" min="0" max="5" step="1"></label>
           <label class="row">Show stats <input type="checkbox" class="switch" id="showStats"></label>
+          <div class="row">Password <button id="changeToken" class="link">Change</button></div>
+          <form id="tokenForm" class="row" hidden>
+            <input id="newToken" type="text" aria-label="New password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="8+ characters">
+            <button class="link">Save</button>
+          </form>
+          <p id="tokenNote" class="note" role="status" hidden></p>
         </section>
       </div>
       <footer>
@@ -66,6 +72,6 @@
 
   <div id="stats" hidden></div>
 
-  <script src="/static/app.js?v=rs4"></script>
+  <script src="/static/app.js?v=rs5"></script>
 </body>
 </html>

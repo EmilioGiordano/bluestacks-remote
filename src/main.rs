@@ -90,16 +90,24 @@ fn parse() -> Result<Args> {
 
 /// Password stored next to the executable; creates one if there is none.
 fn stored_token() -> Result<String> {
-    let path = std::env::current_exe()?.with_file_name("token.txt");
-    if let Ok(t) = std::fs::read_to_string(&path)
+    if let Ok(t) = std::fs::read_to_string(token_path()?)
         && !t.trim().is_empty()
     {
         return Ok(t.trim().to_string());
     }
     let id = windows::core::GUID::new()?; // random (UUID v4)
     let token = format!("kunai-{:08x}", id.data1);
-    std::fs::write(&path, &token).with_context(|| format!("could not save {}", path.display()))?;
+    save_token(&token)?;
     Ok(token)
+}
+
+fn token_path() -> Result<PathBuf> {
+    Ok(std::env::current_exe()?.with_file_name("token.txt"))
+}
+
+pub fn save_token(token: &str) -> Result<()> {
+    let path = token_path()?;
+    std::fs::write(&path, token).with_context(|| format!("could not save {}", path.display()))
 }
 
 fn main() {

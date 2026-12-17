@@ -10,6 +10,7 @@ Play whatever is running in BlueStacks on your PC from your phone's browser. It 
 
 A plain `http://` address on the local network has to be allowed once in `chrome://flags/#unsafely-treat-insecure-origin-as-secure` (or `brave://flags/...`). Away from home, use Tailscale: `tailscale serve --bg 8765`. **Do not open the port on your router**: the agent controls the PC.
 
+- Change the password from ⚙. If you forget it, edit `token.txt` and start the program again.
 - The BlueStacks window can be covered, but not minimized.
 - One client at a time: the last one to connect replaces the previous one.
 - `bluestacks-remote.exe --help` lists the options.

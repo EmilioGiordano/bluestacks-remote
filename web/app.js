@@ -387,6 +387,18 @@ function onServer(msg) {
       showStatus('PC error: ' + msg.msg);
       setTimeout(() => send({ t: 'restart' }), 1500);
       break;
+    case 'password':
+      if (msg.error) {
+        tokenNote(msg.error);
+        break;
+      }
+      // Reconnections use the new one; other devices will have to enter it.
+      $('token').value = pendingToken;
+      localStorage.setItem('bsremote-token', pendingToken);
+      $('newToken').value = '';
+      $('tokenForm').hidden = true;
+      tokenNote('Password changed');
+      break;
     case 'replaced':
       wantConnected = false;
       disconnect();
@@ -521,6 +533,7 @@ function fillPanel() {
   $('volume').disabled = !s.audio;
   $('sizeNote').hidden = !desktop || !isSmall();
   $('vivid').checked = isVivid();
+  $('tokenForm').hidden = $('tokenNote').hidden = true;
 }
 
 function applySettings() {
@@ -552,6 +565,23 @@ $('vivid').addEventListener('change', (e) => {
 $('showStats').addEventListener('change', (e) => {
   $('stats').hidden = !e.target.checked;
   localStorage.setItem('bsremote-stats', e.target.checked ? '1' : '');
+});
+
+let pendingToken = '';
+function tokenNote(text) {
+  $('tokenNote').textContent = text;
+  $('tokenNote').hidden = false;
+}
+$('changeToken').addEventListener('click', () => {
+  $('tokenForm').hidden = !$('tokenForm').hidden;
+  $('tokenNote').hidden = true;
+  if (!$('tokenForm').hidden) $('newToken').focus();
+});
+$('tokenForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  pendingToken = $('newToken').value.trim();
+  if ([...pendingToken].length < 8) tokenNote('Use at least 8 characters');
+  else send({ t: 'password', new: pendingToken });
 });
 
 function closePanel() { $('panel').hidden = true; }

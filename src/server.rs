@@ -63,7 +63,7 @@ fn merge((p, audio): Settings, number: impl Fn(&str) -> Option<u32>) -> Settings
 }
 
 struct App {
-    token: String,
+    token: Mutex<String>,
     touches: mpsc::UnboundedSender<Touch>,
     defaults: Params,
     current: Mutex<Arc<Notify>>,     // tells the previous client it was replaced
@@ -84,7 +84,7 @@ pub async fn serve(port: u16, token: String, params: Params, touches: mpsc::Unbo
     println!("{}\n", "=".repeat(56));
 
     let app = Arc::new(App {
-        token,
+        token: Mutex::new(token),
         touches,
         defaults: params,
         current: Mutex::new(Arc::new(Notify::new())),
@@ -120,6 +120,18 @@ fn local_ips() -> Vec<String> {
     ip.map(|a| vec![a.ip().to_string()]).unwrap_or_default()
 }
 
+/// Changes the password and saves it for next time.
+fn change_token(app: &App, new: &str) -> Result<()> {
+    let new = new.trim();
+    if !(8..=64).contains(&new.chars().count()) || new.chars().any(char::is_control) {
+        anyhow::bail!("Use between 8 and 64 characters.");
+    }
+    crate::save_token(new)?;
+    *app.token.lock().unwrap() = new.to_string();
+    log!("password changed");
+    Ok(())
+}
+
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
@@ -129,7 +141,7 @@ async fn upgrade(
     Query(query): Query<HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    if !query.get("token").is_some_and(|t| same(t, &app.token)) {
+    if !query.get("token").is_some_and(|t| same(t, &app.token.lock().unwrap())) {
         return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
     }
     // Each device brings its own quality: the PC's does not stick to the phone.
@@ -244,6 +256,11 @@ async fn client(app: Arc<App>, socket: WebSocket, mut settings: Settings) {
                             audio = None; // release the capture before requesting another
                             audio = audio.or_else(|| start_audio(&tx));
                         }
+                    }
+                    Some("password") => {
+                        let done = change_token(&app, m["new"].as_str().unwrap_or(""));
+                        let error = done.err().map(|e| format!("{e:#}"));
+                        let _ = tx.send(text(json!({ "t": "password", "error": error })));
                     }
                     Some("log") => {
                         let line: String = m["m"].as_str().unwrap_or("").chars().take(400).collect();

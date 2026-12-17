@@ -231,6 +231,8 @@ svg {
 .link { padding: 8px 0; color: #5ea0ff; }
 .danger { margin-left: auto; color: #ff7b72; }
 
+#newToken { flex: 1; min-width: 0; padding: 8px 0; border: 0; background: none; outline: 0; font-size: 16px; }
+
 :focus-visible { outline: 2px solid #5ea0ff; outline-offset: 2px; }
 
 #stats {
