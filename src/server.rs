@@ -90,15 +90,17 @@ pub async fn serve(port: u16, token: String, params: Params, touches: mpsc::Unbo
         current: Mutex::new(Arc::new(Notify::new())),
         streaming: tokio::sync::Mutex::new(()),
     });
-    let file = |kind: &'static str, body: &'static str| {
+    let file = |kind: &'static str, body: &'static [u8]| {
         get(move || async move { ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], body) })
     };
     let router = Router::new()
-        .route("/", file("text/html; charset=utf-8", include_str!("../web/index.html")))
-        .route("/static/app.js", file("text/javascript; charset=utf-8", include_str!("../web/app.js")))
-        .route("/static/stream.js", file("text/javascript; charset=utf-8", include_str!("../web/stream.js")))
-        .route("/static/style.css", file("text/css; charset=utf-8", include_str!("../web/style.css")))
-        .route("/static/manifest.json", file("application/manifest+json", include_str!("../web/manifest.json")))
+        .route("/", file("text/html; charset=utf-8", include_bytes!("../web/index.html")))
+        .route("/static/app.js", file("text/javascript; charset=utf-8", include_bytes!("../web/app.js")))
+        .route("/static/stream.js", file("text/javascript; charset=utf-8", include_bytes!("../web/stream.js")))
+        .route("/static/sky.js", file("text/javascript; charset=utf-8", include_bytes!("../web/sky.js")))
+        .route("/static/title.woff2", file("font/woff2", include_bytes!("../web/title.woff2")))
+        .route("/static/style.css", file("text/css; charset=utf-8", include_bytes!("../web/style.css")))
+        .route("/static/manifest.json", file("application/manifest+json", include_bytes!("../web/manifest.json")))
         .route("/ws", get(upgrade))
         .with_state(app);
     axum::serve(listener, router)

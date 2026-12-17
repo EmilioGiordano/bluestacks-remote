@@ -31,37 +31,101 @@ html, body {
   touch-action: none;
 }
 
-.screen {
+/* Login: the form stands on the hill drawn by sky.js. */
+@font-face {
+  font-family: "Libre Caslon Condensed";
+  src: url("/static/title.woff2") format("woff2");
+}
+
+#login {
   position: fixed;
   inset: 0;
+  background: linear-gradient(#020510, #0b2a8f 60%, #dcebff);
+  z-index: 10;
+  transition: opacity .7s ease-in, display .7s allow-discrete;
+}
+#login[hidden] { display: none; opacity: 0; pointer-events: none; }
+#login canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+#loginForm {
+  position: absolute;
+  left: calc(clamp(24px, 6vw, 96px) + env(safe-area-inset-left));
+  bottom: calc(clamp(14px, 5vh, 56px) + env(safe-area-inset-bottom));
+  width: min(400px, 100vw - 48px);
+}
+#loginForm h1 {
+  margin: 0 0 clamp(12px, 3.2vh, 28px) -.04em;
+  color: #f2f6ff;
+  font: 400 clamp(40px, 6.4vmin + 12px, 76px)/1 "Libre Caslon Condensed", Georgia, serif;
+  letter-spacing: -.015em;
+  width: max-content;
+}
+/* Password and button rest on a single trail of light. */
+.field {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: #0d1117;
-  z-index: 10;
+  gap: 16px;
+  font: 400 25px/1 "Libre Caslon Condensed", Georgia, serif;
+}
+.field::before, .field::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, #ff5a2e, #3d6bff 30%, #dcebff 85%, #fff);
+  opacity: .6;
+  transition: opacity .25s;
+}
+.field::after {
+  bottom: -3px;
+  height: 7px;
+  filter: blur(5px);
+  opacity: 0;
+}
+.field:focus-within::before { opacity: 1; }
+.field:focus-within::after { opacity: .8; }
+#token, #connect {
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+}
+#token {
+  flex: 1;
+  min-width: 0;
+  outline: 0;
+  color: #f2f6ff;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#token::placeholder { color: #8c9dca; opacity: 1; }
+#token:-webkit-autofill { -webkit-text-fill-color: #f2f6ff; transition: background-color 99999s; }
+#connect {
+  padding-left: 12px;
+  color: #f2f6ff;
+  cursor: pointer;
+  transition: text-shadow .25s;
+}
+#connect:hover, #connect:focus-visible, #login.busy #connect { text-shadow: 0 0 14px #6f9bff, 0 0 4px #a9c6ff; }
+#connect:focus-visible { outline: 1px solid #dcebff; outline-offset: -6px; }
+/* While connecting, light runs along the trail toward the button. */
+#login.busy .field::before {
+  background: linear-gradient(90deg, #3d6bff 40%, #fff 50%, #3d6bff 60%) 0 / 250% 100%;
+  opacity: 1;
+  animation: run 1.1s linear infinite;
+}
+@keyframes run { from { background-position: 100% 0; } to { background-position: 0 0; } }
+#loginError {
+  margin: 14px 0 0;
+  min-height: 2.5em;
+  color: #ffa58c;
+  font: 400 18px/1.25 "Libre Caslon Condensed", Georgia, serif;
 }
 
-.card {
-  width: min(360px, 90vw);
-  padding: 24px;
-  border-radius: 12px;
-  background: #161b22;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.card h1 { margin: 0 0 8px; font-size: 20px; }
-
-input[type=password] {
-  width: 100%;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid #30363d;
-  background: #0d1117;
-  color: inherit;
-  font-size: 16px;
-}
+@media (prefers-reduced-motion: reduce) { #login { transition: none; } #login.busy .field::before { animation: none; } }
 
 button {
   padding: 10px 14px;
@@ -73,7 +137,6 @@ button {
   font-weight: 600;
 }
 
-.error { color: #ff7b72; margin: 0; min-height: 1.4em; }
 .hint { color: #8b949e; font-size: 13px; margin: 0; }
 
 #status {
@@ -279,5 +342,4 @@ svg {
   .sheet footer { margin-top: 4px; }
   .groups { grid-template-columns: 1fr 1fr; }
   .row { min-height: 42px; }
-  .card { padding: 12px 18px; gap: 6px; }
 }

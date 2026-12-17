@@ -354,6 +354,7 @@ function onOpen() {
   connected = everOpened = true;
   reconnectDelay = 1000;
   localStorage.setItem('bsremote-token', $('token').value.trim());
+  setBusy(false);
   $('login').hidden = true;
   $('tools').hidden = false;
   showStatus('Starting video…');
@@ -413,7 +414,14 @@ function showStatus(text) {
 }
 function hideStatus() { $('status').hidden = true; }
 
+// While connecting, the light of the login artwork speeds up.
+function setBusy(busy) {
+  $('login').classList.toggle('busy', busy);
+  $('connect').textContent = busy ? 'Connecting…' : 'Connect';
+}
+
 function showLogin(error) {
+  setBusy(false);
   $('login').hidden = false;
   $('tools').hidden = $('resume').hidden = $('panel').hidden = true;
   hideStatus();
@@ -434,6 +442,7 @@ async function start() {
   wantConnected = true;
   everOpened = false;
   $('loginError').textContent = '';
+  setBusy(true);
   // All of this needs the user gesture (the tap on "Connect").
   setupAudio();
   startWorker();
@@ -484,8 +493,10 @@ $('resume').addEventListener('click', () => {
   enterFullscreen();
 });
 
-$('connect').addEventListener('click', start);
-$('token').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
+$('loginForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!$('login').classList.contains('busy')) start();
+});
 
 document.addEventListener('visibilitychange', () => {
   if (!wantConnected) return;
