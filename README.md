@@ -53,3 +53,11 @@ cargo build --release
 The page is embedded in the executable: rebuild after changing anything in `web/`. The log (in the console and in `agent.log`, next to the executable) shows the PC's timings (`[pc]`) and the ones reported by the phone (`[client]`) every 10 seconds.
 
 `assets/scrcpy-server-v5.1` is an unmodified part of [scrcpy](https://github.com/Genymobile/scrcpy) (Apache 2.0 license). SHA-256: `7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+Unless you explicitly state otherwise, any contribution you submit for inclusion in this project, as defined in the Apache-2.0 license, is dual licensed as above, without any additional terms or conditions.
+
+The executable embeds scrcpy-server (Apache 2.0) and the Libre Caslon Condensed font (SIL Open Font License 1.1). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
