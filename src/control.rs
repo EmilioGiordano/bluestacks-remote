@@ -189,6 +189,7 @@ async fn talk(
     let (mut reader, mut writer) = stream.split();
     let mut discard = [0u8; 1024];
     let mut out = Vec::with_capacity(32 * 8);
+    let mut marked = std::time::Instant::now() - Duration::from_secs(1);
     loop {
         tokio::select! {
             biased;
@@ -201,6 +202,10 @@ async fn talk(
                     encode(more, size, &mut out);
                 }
                 writer.write_all(&out).await?;
+                if marked.elapsed() > Duration::from_millis(500) {
+                    marked = std::time::Instant::now();
+                    mark_touch();
+                }
             }
             n = reader.read(&mut discard) => {
                 if n? == 0 {
@@ -224,6 +229,16 @@ async fn first_connection(port: u16) -> Result<TcpStream> {
         sleep(Duration::from_millis(100)).await;
     }
     bail!("scrcpy-server did not respond")
+}
+
+/// Scripts that drive the game too (TAM-Automation) read this file's time to leave the
+/// screen alone while the player is using it: %LOCALAPPDATA%\bluestacks-remote\last-touch.
+fn mark_touch() {
+    let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("bluestacks-remote")) else { return };
+    tokio::spawn(async move {
+        let _ = tokio::fs::create_dir_all(&dir).await;
+        let _ = tokio::fs::write(dir.join("last-touch"), b"").await;
+    });
 }
 
 fn pack((w, h): (u16, u16)) -> u32 {
