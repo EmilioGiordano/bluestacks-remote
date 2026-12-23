@@ -7,6 +7,10 @@
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
@@ -165,6 +169,23 @@ async fn talk(
     log!("touch connected ({}x{})", size.0, size.1);
     while rx.try_recv().is_ok() {}
 
+    // The resolution can change while connected (BlueStacks settings, "wm size"): keep it current.
+    let current = Arc::new(AtomicU32::new(pack(size)));
+    let watcher = {
+        let (adb, current) = (adb.clone(), current.clone());
+        tokio::spawn(async move {
+            loop {
+                sleep(Duration::from_secs(2)).await;
+                let Ok(text) = adb.device(&["shell", "wm size"]).await else { continue };
+                let Ok(now) = screen_size(&text) else { continue };
+                if current.swap(pack(now), Ordering::Relaxed) != pack(now) {
+                    log!("touch resolution now {}x{}", now.0, now.1);
+                }
+            }
+        })
+    };
+    let _stop_watcher = AbortOnDrop(watcher);
+
     let (mut reader, mut writer) = stream.split();
     let mut discard = [0u8; 1024];
     let mut out = Vec::with_capacity(32 * 8);
@@ -174,6 +195,7 @@ async fn talk(
             touch = rx.recv() => {
                 let Some(touch) = touch else { return Ok(()) };
                 out.clear();
+                let size = unpack(current.load(Ordering::Relaxed));
                 encode(touch, size, &mut out);
                 while let Ok(more) = rx.try_recv() {
                     encode(more, size, &mut out);
@@ -202,6 +224,22 @@ async fn first_connection(port: u16) -> Result<TcpStream> {
         sleep(Duration::from_millis(100)).await;
     }
     bail!("scrcpy-server did not respond")
+}
+
+fn pack((w, h): (u16, u16)) -> u32 {
+    (w as u32) << 16 | h as u32
+}
+
+fn unpack(v: u32) -> (u16, u16) {
+    ((v >> 16) as u16, v as u16)
+}
+
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 fn screen_size(text: &str) -> Result<(u16, u16)> {
